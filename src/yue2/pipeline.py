@@ -324,7 +324,10 @@ class YuE2Pipeline:
                 self._model.to("cpu")
             if self.device.type == "cuda":
                 torch.cuda.empty_cache()
-            if vae is not None:
+            if vae is not None and str(vae).endswith(".safetensors"):
+                from yue2_vae_rs import load_decoder      # YuE2-VAE-RS: a single decoder file
+                model = load_decoder(vae, device=self.device)
+            elif vae is not None:
                 model = YuE2VAE.from_pretrained(vae, decoder_only=True, device=self.device)
             else:
                 if self._vae is None:
@@ -345,7 +348,9 @@ class YuE2Pipeline:
                         audio = model.decode(z.to(self.device)).cpu()
                         status.update(1)
                     else:
-                        audio = model.decode_tiled(z, core_frames=self.vae_core_frames, halo_frames=16,
+                        # Standard needs 12 frames of context, YuE2-VAE-RS x3 needs 60: ask the decoder
+                        halo = max(16, model.required_halo(self.vae_core_frames))
+                        audio = model.decode_tiled(z, core_frames=self.vae_core_frames, halo_frames=halo,
                                                    output_device="cpu", on_progress=report)
                 if not torch.isfinite(audio).all():
                     raise ValueError("VAE produced non-finite audio")
